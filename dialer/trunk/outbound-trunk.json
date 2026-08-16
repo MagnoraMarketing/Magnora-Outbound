@@ -1,0 +1,9 @@
+{
+  "trunk": {
+    "name": "magnora-outbound-trunk",
+    "address": "your-sip-provider.pstn.example.com",
+    "numbers": ["+45XXXXXXXX"],
+    "auth_username": "your-sip-username",
+    "auth_password": "your-sip-password"
+  }
+}
