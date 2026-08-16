@@ -27,6 +27,8 @@ export default async function SettingsPage() {
         name={profile?.name ?? ""}
         phone={profile?.phone ?? ""}
         telnyxPhoneNumber={profile?.telnyx_phone_number ?? ""}
+        amdMode={profile?.amd_mode ?? "disabled"}
+        callerIdName={profile?.caller_id_name ?? ""}
         defaultCampaignId={profile?.default_campaign_id ?? ""}
         campaigns={campaigns ?? []}
         telnyxConfigured={isTelnyxConfigured()}

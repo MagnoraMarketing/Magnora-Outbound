@@ -2,13 +2,15 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Search, ShoppingCart, Star, Trash2, PhoneOutgoing } from "lucide-react";
+import { Search, ShoppingCart, Star, Trash2, PhoneOutgoing, Mic, MessageSquare } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input, Label, Select } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/ui/empty-state";
+import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
+import { countryFlagEmoji, formatMoney } from "@/lib/utils";
 import type { PhoneNumber } from "@/lib/types/database";
 
 const COUNTRIES = [
@@ -164,18 +166,14 @@ export function PhoneNumbersPanel({
               <Select value={country} onChange={(e) => setCountry(e.target.value)}>
                 {COUNTRIES.map((c) => (
                   <option key={c.code} value={c.code}>
-                    {c.label}
+                    {countryFlagEmoji(c.code)} {c.label}
                   </option>
                 ))}
               </Select>
             </div>
             <div className="space-y-1.5">
               <Label>Area code (optional)</Label>
-              <Input
-                value={areaCode}
-                onChange={(e) => setAreaCode(e.target.value)}
-                placeholder="e.g. 415"
-              />
+              <Input value={areaCode} onChange={(e) => setAreaCode(e.target.value)} placeholder="e.g. 415" />
             </div>
             <div className="space-y-1.5">
               <Label>Type</Label>
@@ -195,7 +193,13 @@ export function PhoneNumbersPanel({
 
         {searched && (
           <div className="space-y-2">
-            {results.length === 0 && !searching ? (
+            {searching ? (
+              <div className="space-y-2">
+                {[0, 1, 2].map((i) => (
+                  <Skeleton key={i} className="h-14 w-full rounded-lg" />
+                ))}
+              </div>
+            ) : results.length === 0 ? (
               <EmptyState
                 icon={Search}
                 title="No numbers found"
@@ -203,41 +207,44 @@ export function PhoneNumbersPanel({
                 className="border-none bg-transparent py-6"
               />
             ) : (
-              <div className="overflow-hidden rounded-lg border border-[var(--border)]">
-                <table className="w-full text-left text-sm">
-                  <thead>
-                    <tr className="border-b border-[var(--border)] bg-[var(--surface-subtle)] text-[12px] text-[var(--muted)]">
-                      <th className="px-3 py-2 font-medium">Number</th>
-                      <th className="px-3 py-2 font-medium">Region</th>
-                      <th className="px-3 py-2 font-medium">Monthly</th>
-                      <th className="px-3 py-2 font-medium text-right">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--border)]">
-                    {results.map((r) => (
-                      <tr key={r.phone_number}>
-                        <td className="px-3 py-2.5 font-medium tabular-nums text-[var(--foreground)]">
-                          {r.phone_number}
-                        </td>
-                        <td className="px-3 py-2.5 text-[var(--muted)]">{r.region ?? "—"}</td>
-                        <td className="px-3 py-2.5 text-[var(--muted)]">
-                          {r.monthly_cost ? `${r.monthly_cost} ${r.currency}` : "—"}
-                        </td>
-                        <td className="px-3 py-2.5 text-right">
-                          <Button
-                            size="sm"
-                            loading={purchasing === r.phone_number}
-                            onClick={() => handleBuy(r.phone_number)}
-                          >
-                            <ShoppingCart className="h-3.5 w-3.5" />
-                            Buy
-                          </Button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <ul className="divide-y divide-[var(--border)] rounded-lg border border-[var(--border)]">
+                {results.map((r) => (
+                  <li
+                    key={r.phone_number}
+                    className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-3 transition-colors hover:bg-[var(--surface-hover)]"
+                  >
+                    <div className="flex items-center gap-3">
+                      <span className="text-lg leading-none">{countryFlagEmoji(country)}</span>
+                      <div>
+                        <p className="font-medium tabular-nums text-[var(--foreground)]">{r.phone_number}</p>
+                        <div className="mt-0.5 flex items-center gap-2 text-[12px] text-[var(--muted)]">
+                          {r.region && <span>{r.region}</span>}
+                          {r.features.includes("voice") && (
+                            <span className="flex items-center gap-0.5">
+                              <Mic className="h-3 w-3" /> Voice
+                            </span>
+                          )}
+                          {r.features.includes("sms") && (
+                            <span className="flex items-center gap-0.5">
+                              <MessageSquare className="h-3 w-3" /> SMS
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <span className="text-[13px] text-[var(--muted)]">
+                        {formatMoney(r.monthly_cost, r.currency) ?? "—"}
+                        <span className="text-[var(--muted-foreground)]">/mo</span>
+                      </span>
+                      <Button size="sm" loading={purchasing === r.phone_number} onClick={() => handleBuy(r.phone_number)}>
+                        <ShoppingCart className="h-3.5 w-3.5" />
+                        Buy
+                      </Button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
             )}
           </div>
         )}
@@ -254,7 +261,7 @@ export function PhoneNumbersPanel({
           ) : (
             <ul className="divide-y divide-[var(--border)] rounded-lg border border-[var(--border)]">
               {numbers.map((n) => (
-                <li key={n.id} className="flex items-center justify-between gap-3 px-3 py-2.5">
+                <li key={n.id} className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-3">
                   <div className="flex items-center gap-2.5">
                     <span className="font-medium tabular-nums text-[var(--foreground)]">{n.phone_number}</span>
                     <Badge variant={STATUS_VARIANT[n.status]}>{n.status}</Badge>

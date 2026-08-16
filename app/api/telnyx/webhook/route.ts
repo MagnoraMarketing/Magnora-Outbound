@@ -10,6 +10,7 @@ interface TelnyxEventPayload {
   hangup_cause?: string;
   from?: string;
   to?: string;
+  result?: string;
 }
 
 interface TelnyxEvent {
@@ -29,6 +30,8 @@ function mapHangupCause(cause: string | undefined): CallStatus {
   if (c === "normal_clearing") return "completed";
   return "failed";
 }
+
+const MACHINE_RESULTS = new Set(["machine", "silence", "fax_detected", "not_sure"]);
 
 export async function POST(request: Request) {
   const rawBody = await request.text();
@@ -58,7 +61,11 @@ export async function POST(request: Request) {
     if (eventType === "call.answered" && state.leg === "agent") {
       // Agent picked up — dial the lead and keep this leg's call_control_id
       // around (in the lead leg's client_state) so we can bridge the two.
-      const { data: lead } = await admin.from("leads").select("phone").eq("id", call.lead_id).single();
+      const [{ data: lead }, { data: profile }] = await Promise.all([
+        admin.from("leads").select("phone").eq("id", call.lead_id).single(),
+        admin.from("profiles").select("amd_mode, caller_id_name").eq("user_id", call.user_id).single(),
+      ]);
+
       if (lead?.phone && client && payload.from) {
         const connectionId = getConnectionId();
         const appUrl = process.env.NEXT_PUBLIC_APP_URL;
@@ -67,6 +74,9 @@ export async function POST(request: Request) {
           // Same caller ID we used to ring the agent.
           from: payload.from,
           to: lead.phone,
+          from_display_name: profile?.caller_id_name || undefined,
+          answering_machine_detection:
+            profile?.amd_mode && profile.amd_mode !== "disabled" ? profile.amd_mode : undefined,
           webhook_url: `${appUrl}/api/telnyx/webhook`,
           client_state: encodeClientState({
             callId: state.callId,
@@ -91,6 +101,19 @@ export async function POST(request: Request) {
           telnyx_leg_call_control_id: payload.call_control_id ?? null,
         })
         .eq("id", call.id);
+    } else if (
+      (eventType === "call.machine.detection.ended" || eventType === "call.machine.premium.detection.ended") &&
+      state.leg === "lead"
+    ) {
+      // Informational only — the agent still picks the outcome manually.
+      if (payload.result && MACHINE_RESULTS.has(payload.result)) {
+        await admin.from("activities").insert({
+          lead_id: call.lead_id,
+          user_id: call.user_id,
+          type: "call",
+          description: `Answering machine detection: possible voicemail (${payload.result.replace(/_/g, " ")})`,
+        });
+      }
     } else if (eventType === "call.hangup") {
       const alreadyEnded = ["completed", "busy", "failed", "no-answer", "canceled"].includes(call.status);
       if (!alreadyEnded) {

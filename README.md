@@ -43,6 +43,7 @@ In the Supabase dashboard, open **SQL Editor** and run the migrations in `supaba
 0004_campaign_stats_view.sql
 0005_profile_phone.sql
 0006_phone_numbers.sql
+0007_calling_preferences.sql
 ```
 
 Or, if you use the [Supabase CLI](https://supabase.com/docs/guides/local-development/cli/getting-started):
@@ -72,15 +73,21 @@ password reset links.
 
 1. Create an account at [telnyx.com](https://telnyx.com) and verify it (Telnyx requires ID verification
    before you can buy numbers or place calls — this can take a few minutes).
-2. **Create a Call Control Application**: Portal → **Voice** → **Programmable Voice** → **Call Control
-   Applications** → *Add new*. You don't need to set a webhook URL here — the app sends
-   `webhook_url` on every API call it makes, so a single Call Control App works for everything. Copy its
-   **Application ID** — this is your `TELNYX_CONNECTION_ID`.
-3. **Get your API key**: Portal → **Account Settings** → **Auth** → **API Keys** → create one. This is
+2. **Create an Outbound Voice Profile**: Portal → **Voice** → **Outbound Voice Profiles** → *Add new*.
+   This is what actually authorizes and bills outbound calls — a Call Control Application without one
+   attached will place calls but see them fail. The portal's Call Control App wizard usually prompts you
+   to create/attach one; if you skip it, come back and attach it afterward. **Settings → Calling** in the
+   app shows a live "Telnyx setup" check that flags a missing profile.
+3. **Create a Call Control Application**: Portal → **Voice** → **Programmable Voice** → **Call Control
+   Applications** → *Add new*, and attach the Outbound Voice Profile from the previous step. You don't
+   need to set a webhook URL here — the app sends `webhook_url` on every API call it makes, so a single
+   Call Control App works for everything. Copy its **Application ID** — this is your
+   `TELNYX_CONNECTION_ID`.
+4. **Get your API key**: Portal → **Account Settings** → **Auth** → **API Keys** → create one. This is
    `TELNYX_API_KEY`.
-4. **Get your public key**: same page, **Public Key** — used to verify that webhooks really came from
+5. **Get your public key**: same page, **Public Key** — used to verify that webhooks really came from
    Telnyx (Ed25519 signatures, not a shared secret). This is `TELNYX_PUBLIC_KEY`.
-5. Add to `.env.local`:
+6. Add to `.env.local`:
 
    ```env
    TELNYX_API_KEY=
@@ -89,15 +96,17 @@ password reset links.
    NEXT_PUBLIC_APP_URL=https://your-deployed-domain.com
    ```
 
-6. **Get a phone number.** You don't need to leave the app for this — go to **Settings → Phone Numbers**,
+7. **Get a phone number.** You don't need to leave the app for this — go to **Settings → Phone Numbers**,
    search by country/area code/type, and buy one directly through the Telnyx Numbers API. It's
    automatically attached to your Call Control Application and set up as your outbound caller ID. (You
    can also buy a number in the Telnyx portal and paste it into the "Fallback caller ID" field in
    **Settings → Calling** instead.)
-7. In the app, go to **Settings → Calling** and enter **your own phone number**. The dialer's calling
+8. In the app, go to **Settings → Calling** and enter **your own phone number**. The dialer's calling
    pattern is a click-to-call bridge: when you press *Call*, Telnyx calls **you** first; once you pick
    up, it dials the lead and bridges the two calls together. This means no browser microphone or WebRTC
-   setup is required.
+   setup is required. The same screen also has **Answering Machine Detection** (off / standard / premium)
+   and a **caller ID name** — both are real Telnyx Call Control parameters passed straight into the call
+   to the lead.
 
 ### What's wired up beyond just calling
 
@@ -105,12 +114,20 @@ Since the ask was to lean on Telnyx "as much as possible," this isn't just call 
 
 - **Number search & purchase** (`/api/telnyx/numbers/search`, `/api/telnyx/numbers/order`) — the Telnyx
   Numbers API, searchable by country, area code, and number type (local/toll-free/mobile/national),
-  with live monthly/upfront pricing shown before you buy.
+  with live monthly/upfront pricing and voice/SMS feature badges shown before you buy.
 - **Number management** (`/api/telnyx/numbers`, `/api/telnyx/numbers/[id]`) — list every number you've
   bought, set which one is the default outbound caller ID, or release a number you no longer need.
 - **Call Control webhooks** (`/api/telnyx/webhook`) — a single endpoint handles the whole call lifecycle
   (`call.initiated`, `call.answered`, `call.hangup`) for both legs of the bridge and drives the `calls`
   table, which stays the source of truth regardless of what the browser thinks is happening.
+- **Answering Machine Detection** — standard or premium AMD on the leg dialed to the lead
+  (`answering_machine_detection`). When it flags likely voicemail (`call.machine.*.detection.ended`),
+  the app logs it to the lead's activity feed — it doesn't auto-set an outcome, the agent still decides.
+- **Caller ID name** (`from_display_name`) — shown on the lead's phone alongside the number, where the
+  carrier supports it.
+- **Setup diagnostics** (`/api/telnyx/status`, shown in **Settings → Calling**) — checks that your Call
+  Control Application is active and has an Outbound Voice Profile attached, and surfaces a warning
+  in-app if not, instead of failing silently on the first real call.
 
 ### Configure Telnyx webhooks
 
@@ -118,8 +135,9 @@ Since the ask was to lean on Telnyx "as much as possible," this isn't just call 
 tool like `ngrok` for local testing). The app passes `webhook_url` on every call it places, so there's
 nothing to configure in the Telnyx portal itself — one endpoint handles everything:
 
-- `POST /api/telnyx/webhook` — receives `call.initiated` / `call.answered` / `call.hangup` events for
-  both call legs, dials the lead once the agent picks up, bridges the two legs together, and writes
+- `POST /api/telnyx/webhook` — receives `call.initiated` / `call.answered` / `call.hangup` (and, when AMD
+  is enabled, `call.machine.detection.ended` / `call.machine.premium.detection.ended`) events for both
+  call legs, dials the lead once the agent picks up, bridges the two legs together, and writes
   status/duration/timestamps to the `calls` table.
 
 The route verifies the `telnyx-signature-ed25519` / `telnyx-timestamp` headers against
@@ -173,6 +191,7 @@ app/
     telnyx/
       webhook/         Call Control webhook (no user session, Ed25519 signature-verified)
       numbers/         search / order / [id] (set default, release) — number search & purchase
+      status/          Setup diagnostics — connection + Outbound Voice Profile check
     leads/import/     CSV import endpoint
   auth/callback/       Supabase auth email redirect handler
 components/

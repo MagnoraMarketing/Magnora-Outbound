@@ -2,12 +2,15 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
+import type { AmdMode } from "@/lib/types/database";
 
 export async function updateProfile(input: {
   name?: string;
   phone?: string | null;
   telnyxPhoneNumber?: string | null;
   defaultCampaignId?: string | null;
+  amdMode?: AmdMode;
+  callerIdName?: string | null;
 }) {
   const supabase = await createClient();
   const {
@@ -22,6 +25,8 @@ export async function updateProfile(input: {
       ...(input.phone !== undefined ? { phone: input.phone } : {}),
       ...(input.telnyxPhoneNumber !== undefined ? { telnyx_phone_number: input.telnyxPhoneNumber } : {}),
       ...(input.defaultCampaignId !== undefined ? { default_campaign_id: input.defaultCampaignId } : {}),
+      ...(input.amdMode !== undefined ? { amd_mode: input.amdMode } : {}),
+      ...(input.callerIdName !== undefined ? { caller_id_name: input.callerIdName } : {}),
     })
     .eq("user_id", user.id);
 

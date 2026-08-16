@@ -89,6 +89,24 @@ export function formatTime(iso: string | null | undefined) {
   });
 }
 
+export function countryFlagEmoji(countryCode: string) {
+  const code = countryCode.trim().toUpperCase();
+  if (code.length !== 2) return "🌐";
+  const codePoints = [...code].map((c) => 127397 + c.charCodeAt(0));
+  return String.fromCodePoint(...codePoints);
+}
+
+export function formatMoney(amount: string | number | null | undefined, currency = "USD") {
+  if (amount === null || amount === undefined) return null;
+  const value = typeof amount === "string" ? parseFloat(amount) : amount;
+  if (Number.isNaN(value)) return null;
+  try {
+    return new Intl.NumberFormat(undefined, { style: "currency", currency }).format(value);
+  } catch {
+    return `${value.toFixed(2)} ${currency}`;
+  }
+}
+
 export function isToday(iso: string) {
   const d = new Date(iso);
   const now = new Date();

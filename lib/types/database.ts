@@ -43,6 +43,8 @@ export type ActivityType =
 
 export type PhoneNumberStatus = "pending" | "active" | "failed";
 
+export type AmdMode = "disabled" | "detect" | "premium";
+
 export interface Profile {
   id: string;
   user_id: string;
@@ -50,6 +52,8 @@ export interface Profile {
   email: string | null;
   phone: string | null;
   telnyx_phone_number: string | null;
+  amd_mode: AmdMode;
+  caller_id_name: string | null;
   default_campaign_id: string | null;
   created_at: string;
   updated_at: string;

@@ -10,14 +10,17 @@ import { updateProfile } from "@/app/actions/settings";
 import { useToast } from "@/components/ui/toast";
 import { LoadDemoButton } from "@/components/dashboard/load-demo-button";
 import { PhoneNumbersPanel } from "@/components/settings/phone-numbers-panel";
+import { TelnyxStatusCard } from "@/components/settings/telnyx-status-card";
 import { createClient } from "@/lib/supabase/client";
-import type { PhoneNumber } from "@/lib/types/database";
+import type { AmdMode, PhoneNumber } from "@/lib/types/database";
 
 export function SettingsForm({
   email,
   name,
   phone,
   telnyxPhoneNumber,
+  amdMode,
+  callerIdName,
   defaultCampaignId,
   campaigns,
   telnyxConfigured,
@@ -27,12 +30,14 @@ export function SettingsForm({
   name: string;
   phone: string;
   telnyxPhoneNumber: string;
+  amdMode: AmdMode;
+  callerIdName: string;
   defaultCampaignId: string;
   campaigns: { id: string; name: string }[];
   telnyxConfigured: boolean;
   phoneNumbers: PhoneNumber[];
 }) {
-  const [form, setForm] = useState({ name, phone, telnyxPhoneNumber, defaultCampaignId });
+  const [form, setForm] = useState({ name, phone, telnyxPhoneNumber, amdMode, callerIdName, defaultCampaignId });
   const [savingProfile, setSavingProfile] = useState(false);
   const [savingCalling, setSavingCalling] = useState(false);
   const [savingPreferences, setSavingPreferences] = useState(false);
@@ -52,7 +57,12 @@ export function SettingsForm({
   async function saveCalling(e: React.FormEvent) {
     e.preventDefault();
     setSavingCalling(true);
-    const result = await updateProfile({ phone: form.phone || null, telnyxPhoneNumber: form.telnyxPhoneNumber || null });
+    const result = await updateProfile({
+      phone: form.phone || null,
+      telnyxPhoneNumber: form.telnyxPhoneNumber || null,
+      amdMode: form.amdMode,
+      callerIdName: form.callerIdName || null,
+    });
     setSavingCalling(false);
     if (result.error) return toast({ title: "Could not save", description: result.error, variant: "error" });
     toast({ title: "Calling settings updated", variant: "success" });
@@ -103,6 +113,8 @@ export function SettingsForm({
         </CardContent>
       </Card>
 
+      <TelnyxStatusCard telnyxConfigured={telnyxConfigured} />
+
       <Card>
         <CardHeader className="items-center">
           <div>
@@ -114,7 +126,7 @@ export function SettingsForm({
           </Badge>
         </CardHeader>
         <CardContent>
-          <form onSubmit={saveCalling} className="space-y-4">
+          <form onSubmit={saveCalling} className="space-y-5">
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <Label>Your phone number</Label>
@@ -139,6 +151,37 @@ export function SettingsForm({
                 </p>
               </div>
             </div>
+
+            <div className="border-t border-[var(--border)] pt-4">
+              <p className="mb-3 text-[13px] font-medium text-[var(--foreground)]">Outbound behavior</p>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label>Answering machine detection</Label>
+                  <Select
+                    value={form.amdMode}
+                    onChange={(e) => setForm({ ...form, amdMode: e.target.value as AmdMode })}
+                  >
+                    <option value="disabled">Off</option>
+                    <option value="detect">Standard</option>
+                    <option value="premium">Premium</option>
+                  </Select>
+                  <p className="text-[12px] text-[var(--muted)]">
+                    Flags likely voicemail on the activity feed — you still pick the outcome.
+                  </p>
+                </div>
+                <div className="space-y-1.5">
+                  <Label>Caller ID name</Label>
+                  <Input
+                    placeholder="Magnora Sales"
+                    maxLength={15}
+                    value={form.callerIdName}
+                    onChange={(e) => setForm({ ...form, callerIdName: e.target.value })}
+                  />
+                  <p className="text-[12px] text-[var(--muted)]">Shown on the lead&rsquo;s phone where supported.</p>
+                </div>
+              </div>
+            </div>
+
             {!telnyxConfigured && (
               <p className="rounded-md border border-[var(--warning)]/30 bg-[var(--warning-subtle)] px-3 py-2 text-[13px] text-[var(--warning)]">
                 Telnyx is not configured yet. Add your Telnyx credentials in environment variables to enable real
