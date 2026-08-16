@@ -1,13 +1,14 @@
 # Magnora Outbound
 
 A modern, lightweight outbound sales cockpit. Import leads, open the dialer, call, log an outcome, and
-move automatically to the next lead — built with Next.js, Supabase, and Twilio.
+move automatically to the next lead — built with Next.js, Supabase, and Telnyx.
 
 ## Stack
 
 - **Next.js** (App Router) + **TypeScript** + **Tailwind CSS**
 - **Supabase** — Postgres database, Auth, and Row Level Security
-- **Twilio** — outbound calling (with a built-in demo mode when it isn't configured)
+- **Telnyx** — outbound calling *and* in-app phone number search/purchase (with a built-in demo mode
+  when it isn't configured)
 - Deploys to **Vercel**
 
 ## 1. Install
@@ -28,8 +29,8 @@ npm install
    SUPABASE_SERVICE_ROLE_KEY=
    ```
 
-   The service role key is server-only — it's never sent to the browser and is only used by the Twilio
-   webhook routes (`/api/twilio/*`), which run without a logged-in user session.
+   The service role key is server-only — it's never sent to the browser and is only used by the Telnyx
+   webhook route (`/api/telnyx/webhook`), which runs without a logged-in user session.
 
 ### Run the database schema
 
@@ -41,6 +42,7 @@ In the Supabase dashboard, open **SQL Editor** and run the migrations in `supaba
 0003_functions.sql
 0004_campaign_stats_view.sql
 0005_profile_phone.sql
+0006_phone_numbers.sql
 ```
 
 Or, if you use the [Supabase CLI](https://supabase.com/docs/guides/local-development/cli/getting-started):
@@ -52,7 +54,7 @@ supabase db push
 
 This creates:
 
-- Tables: `profiles`, `campaigns`, `leads`, `calls`, `callbacks`, `activities`
+- Tables: `profiles`, `campaigns`, `leads`, `calls`, `callbacks`, `activities`, `phone_numbers`
 - Row Level Security policies so every user only ever sees their own data
 - `get_next_eligible_lead()` — an atomic, lock-based function the dialer uses to hand out the next lead
   without two sessions ever calling the same one at once
@@ -66,39 +68,65 @@ In **Authentication → URL Configuration**, set the **Site URL** to your app's 
 `{SITE_URL}/auth/callback` to the allowed redirect URLs. This is used for email confirmation and
 password reset links.
 
-## 3. Configure Twilio (optional — the app works in demo mode without it)
+## 3. Configure Telnyx (optional — the app works in demo mode without it)
 
-1. Create a Twilio account at [twilio.com](https://twilio.com) and buy a phone number capable of voice.
-2. From the [Twilio Console](https://console.twilio.com), copy your **Account SID** and **Auth Token**.
-3. Add to `.env.local`:
+1. Create an account at [telnyx.com](https://telnyx.com) and verify it (Telnyx requires ID verification
+   before you can buy numbers or place calls — this can take a few minutes).
+2. **Create a Call Control Application**: Portal → **Voice** → **Programmable Voice** → **Call Control
+   Applications** → *Add new*. You don't need to set a webhook URL here — the app sends
+   `webhook_url` on every API call it makes, so a single Call Control App works for everything. Copy its
+   **Application ID** — this is your `TELNYX_CONNECTION_ID`.
+3. **Get your API key**: Portal → **Account Settings** → **Auth** → **API Keys** → create one. This is
+   `TELNYX_API_KEY`.
+4. **Get your public key**: same page, **Public Key** — used to verify that webhooks really came from
+   Telnyx (Ed25519 signatures, not a shared secret). This is `TELNYX_PUBLIC_KEY`.
+5. Add to `.env.local`:
 
    ```env
-   TWILIO_ACCOUNT_SID=
-   TWILIO_AUTH_TOKEN=
-   TWILIO_PHONE_NUMBER=+1XXXXXXXXXX
+   TELNYX_API_KEY=
+   TELNYX_PUBLIC_KEY=
+   TELNYX_CONNECTION_ID=
    NEXT_PUBLIC_APP_URL=https://your-deployed-domain.com
    ```
 
-4. In the app, go to **Settings → Calling** and enter **your own phone number**. The dialer's calling
-   pattern is a standard click-to-call bridge: when you press *Call*, Twilio calls **you** first; once
-   you pick up, it dials the lead and bridges the two calls together. This means no browser microphone
-   or WebRTC setup is required.
+6. **Get a phone number.** You don't need to leave the app for this — go to **Settings → Phone Numbers**,
+   search by country/area code/type, and buy one directly through the Telnyx Numbers API. It's
+   automatically attached to your Call Control Application and set up as your outbound caller ID. (You
+   can also buy a number in the Telnyx portal and paste it into the "Fallback caller ID" field in
+   **Settings → Calling** instead.)
+7. In the app, go to **Settings → Calling** and enter **your own phone number**. The dialer's calling
+   pattern is a click-to-call bridge: when you press *Call*, Telnyx calls **you** first; once you pick
+   up, it dials the lead and bridges the two calls together. This means no browser microphone or WebRTC
+   setup is required.
 
-### Configure Twilio webhooks
+### What's wired up beyond just calling
 
-`NEXT_PUBLIC_APP_URL` must be a publicly reachable HTTPS URL for Twilio to call back into the app (use a
-tool like `ngrok` for local testing). The app builds the webhook URLs itself when it starts a call —
-you don't need to configure anything in the Twilio phone number settings for outbound calls to work. The
-two webhook endpoints are:
+Since the ask was to lean on Telnyx "as much as possible," this isn't just call placement:
 
-- `POST /api/twilio/voice` — returns the TwiML that bridges the agent's call to the lead
-- `POST /api/twilio/status` — receives call status updates (ringing, answered, completed, busy, failed,
-  no-answer) and writes them to the `calls` table
+- **Number search & purchase** (`/api/telnyx/numbers/search`, `/api/telnyx/numbers/order`) — the Telnyx
+  Numbers API, searchable by country, area code, and number type (local/toll-free/mobile/national),
+  with live monthly/upfront pricing shown before you buy.
+- **Number management** (`/api/telnyx/numbers`, `/api/telnyx/numbers/[id]`) — list every number you've
+  bought, set which one is the default outbound caller ID, or release a number you no longer need.
+- **Call Control webhooks** (`/api/telnyx/webhook`) — a single endpoint handles the whole call lifecycle
+  (`call.initiated`, `call.answered`, `call.hangup`) for both legs of the bridge and drives the `calls`
+  table, which stays the source of truth regardless of what the browser thinks is happening.
 
-Both routes verify the `X-Twilio-Signature` header against `TWILIO_AUTH_TOKEN`, so they only accept
-genuine requests from Twilio.
+### Configure Telnyx webhooks
 
-**Without Twilio configured**, the dialer runs in a clean demo mode: calls simulate ringing → connected
+`NEXT_PUBLIC_APP_URL` must be a publicly reachable HTTPS URL for Telnyx to call back into the app (use a
+tool like `ngrok` for local testing). The app passes `webhook_url` on every call it places, so there's
+nothing to configure in the Telnyx portal itself — one endpoint handles everything:
+
+- `POST /api/telnyx/webhook` — receives `call.initiated` / `call.answered` / `call.hangup` events for
+  both call legs, dials the lead once the agent picks up, bridges the two legs together, and writes
+  status/duration/timestamps to the `calls` table.
+
+The route verifies the `telnyx-signature-ed25519` / `telnyx-timestamp` headers against
+`TELNYX_PUBLIC_KEY` (asymmetric Ed25519, not an HMAC secret), so it only accepts genuine requests signed
+by Telnyx.
+
+**Without Telnyx configured**, the dialer runs in a clean demo mode: calls simulate ringing → connected
 locally in the browser, so the full flow (call → outcome → callback → next lead) can be tested end to
 end without placing a real call.
 
@@ -115,9 +143,9 @@ Open [http://localhost:3000](http://localhost:3000), create an account, and eith
 
 1. Push this repository to GitHub and import it in [Vercel](https://vercel.com/new).
 2. Add the environment variables from `.env.example` in **Project Settings → Environment Variables**.
-3. Set `NEXT_PUBLIC_APP_URL` to your production Vercel URL (needed for Twilio webhooks and auth
+3. Set `NEXT_PUBLIC_APP_URL` to your production Vercel URL (needed for Telnyx webhooks and auth
    redirects).
-4. Deploy. Update the Supabase **Site URL** / redirect URLs and re-check Twilio calls once the domain is
+4. Deploy. Update the Supabase **Site URL** / redirect URLs and re-check Telnyx calls once the domain is
    live.
 
 ## Environment variables
@@ -126,11 +154,12 @@ Open [http://localhost:3000](http://localhost:3000), create an account, and eith
 | --- | --- | --- |
 | `NEXT_PUBLIC_SUPABASE_URL` | Yes | Supabase project URL |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Yes | Supabase anon/public key |
-| `SUPABASE_SERVICE_ROLE_KEY` | Yes | Server-only key used by Twilio webhooks. Never exposed to the client. |
-| `TWILIO_ACCOUNT_SID` | No | Enables live calling when set with the two variables below |
-| `TWILIO_AUTH_TOKEN` | No | Also used to verify Twilio webhook signatures |
-| `TWILIO_PHONE_NUMBER` | No | The number Twilio calls from (E.164 format, e.g. `+15551234567`) |
-| `NEXT_PUBLIC_APP_URL` | Yes for live calls | Public base URL, used for Twilio webhooks and auth email links |
+| `SUPABASE_SERVICE_ROLE_KEY` | Yes | Server-only key used by the Telnyx webhook route. Never exposed to the client. |
+| `TELNYX_API_KEY` | No | Enables live calling and number search/purchase when set with the two variables below |
+| `TELNYX_PUBLIC_KEY` | No | Verifies Telnyx webhook signatures (Ed25519) |
+| `TELNYX_CONNECTION_ID` | No | ID of your Call Control Application — required for every call and number order |
+| `TELNYX_PHONE_NUMBER` | No | Fallback caller ID (E.164, e.g. `+15551234567`) used if no number is bought/set as default in-app |
+| `NEXT_PUBLIC_APP_URL` | Yes for live calls | Public base URL, used for Telnyx webhooks and auth email links |
 
 ## Project structure
 
@@ -141,14 +170,16 @@ app/
   actions/            Server actions (campaigns, leads, callbacks, settings, demo data, dialer)
   api/
     calls/            start / status / [id] — call lifecycle, called from the browser
-    twilio/           voice / status — Twilio webhooks (no user session, signature-verified)
+    telnyx/
+      webhook/         Call Control webhook (no user session, Ed25519 signature-verified)
+      numbers/         search / order / [id] (set default, release) — number search & purchase
     leads/import/     CSV import endpoint
   auth/callback/       Supabase auth email redirect handler
 components/
   layout/, ui/, dashboard/, campaigns/, leads/, csv-import/, dialer/, callbacks/, settings/
 lib/
   supabase/           Browser, server, admin (service-role) clients + middleware session refresh
-  types/, constants.ts, utils.ts, csv.ts, twilio.ts, env.ts
+  types/, constants.ts, utils.ts, csv.ts, telnyx.ts, env.ts
 supabase/
   migrations/          SQL schema, RLS policies, and functions, in numeric order
 ```
@@ -168,4 +199,7 @@ assumption, and the dialer's lead-locking function (`get_next_eligible_lead`) is
 concurrent sessions can safely pull from the same campaign without double-dialing a lead — this is the
 seam multi-agent support would build on later. Call recording, transcripts, AI summaries, and CRM
 integrations (HubSpot, Pipedrive) can hang off the existing `calls` and `activities` tables without a
-schema rework. None of that is implemented in this MVP — only the underlying structure supports it.
+schema rework — Telnyx's Call Control API already supports server-side recording and real-time
+transcription on the same call legs this app dials, so turning those on later is a parameter change, not
+an architecture change. None of that is implemented in this MVP — only the underlying structure supports
+it.

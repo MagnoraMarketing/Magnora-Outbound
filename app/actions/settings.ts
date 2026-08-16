@@ -6,7 +6,7 @@ import { createClient } from "@/lib/supabase/server";
 export async function updateProfile(input: {
   name?: string;
   phone?: string | null;
-  twilioPhoneNumber?: string | null;
+  telnyxPhoneNumber?: string | null;
   defaultCampaignId?: string | null;
 }) {
   const supabase = await createClient();
@@ -20,7 +20,7 @@ export async function updateProfile(input: {
     .update({
       ...(input.name !== undefined ? { name: input.name.trim() } : {}),
       ...(input.phone !== undefined ? { phone: input.phone } : {}),
-      ...(input.twilioPhoneNumber !== undefined ? { twilio_phone_number: input.twilioPhoneNumber } : {}),
+      ...(input.telnyxPhoneNumber !== undefined ? { telnyx_phone_number: input.telnyxPhoneNumber } : {}),
       ...(input.defaultCampaignId !== undefined ? { default_campaign_id: input.defaultCampaignId } : {}),
     })
     .eq("user_id", user.id);

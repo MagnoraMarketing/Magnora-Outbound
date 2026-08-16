@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
-import { getTwilioClient } from "@/lib/twilio";
-import { isTwilioConfigured } from "@/lib/env";
+import { getTelnyxClient, getConnectionId, getOutboundCallerId, encodeClientState } from "@/lib/telnyx";
+import { isTelnyxConfigured } from "@/lib/env";
 
 const bodySchema = z.object({ leadId: z.string().uuid() });
 
@@ -44,57 +44,58 @@ export async function POST(request: Request) {
 
   if (callError || !call) return NextResponse.json({ error: "Could not start call." }, { status: 500 });
 
-  const { data: profile } = await supabase.from("profiles").select("phone").eq("user_id", user.id).single();
+  async function fallbackToDemo(message: string) {
+    await supabase.from("calls").update({ status: "initiated" }).eq("id", call!.id);
+    return NextResponse.json({ callId: call!.id, mode: "demo", message });
+  }
+
+  if (!isTelnyxConfigured()) {
+    return fallbackToDemo(
+      "Telnyx is not configured yet. Add your Telnyx credentials in environment variables to enable real outbound calls."
+    );
+  }
+
+  const [{ data: profile }, fromNumber] = await Promise.all([
+    supabase.from("profiles").select("phone").eq("user_id", user.id).single(),
+    getOutboundCallerId(supabase, user.id),
+  ]);
+
   const appUrl = process.env.NEXT_PUBLIC_APP_URL;
+  const connectionId = getConnectionId();
 
-  if (!isTwilioConfigured()) {
-    await supabase.from("calls").update({ status: "initiated" }).eq("id", call.id);
-    return NextResponse.json({
-      callId: call.id,
-      mode: "demo",
-      message: "Twilio is not configured yet. Add your Twilio credentials in environment variables to enable real outbound calls.",
-    });
+  if (!fromNumber) {
+    return fallbackToDemo("Buy or add a phone number in Settings → Phone Numbers to enable live calling.");
   }
-
   if (!profile?.phone) {
-    await supabase.from("calls").update({ status: "initiated" }).eq("id", call.id);
-    return NextResponse.json({
-      callId: call.id,
-      mode: "demo",
-      message: "Add your phone number in Settings → Calling to enable live click-to-call.",
-    });
+    return fallbackToDemo("Add your phone number in Settings → Calling to enable live click-to-call.");
   }
-
   if (!appUrl) {
-    await supabase.from("calls").update({ status: "initiated" }).eq("id", call.id);
-    return NextResponse.json({
-      callId: call.id,
-      mode: "demo",
-      message: "Set NEXT_PUBLIC_APP_URL so Twilio can reach your webhooks to place live calls.",
-    });
+    return fallbackToDemo("Set NEXT_PUBLIC_APP_URL so Telnyx can reach your webhooks to place live calls.");
   }
 
   try {
-    const client = getTwilioClient()!;
-    const twilioCall = await client.calls.create({
+    const client = getTelnyxClient()!;
+    const dial = await client.calls.dial({
+      connection_id: connectionId!,
+      from: fromNumber,
       to: profile.phone,
-      from: process.env.TWILIO_PHONE_NUMBER!,
-      url: `${appUrl}/api/twilio/voice?callId=${call.id}`,
-      statusCallback: `${appUrl}/api/twilio/status?callId=${call.id}`,
-      statusCallbackEvent: ["initiated", "ringing", "answered", "completed"],
-      statusCallbackMethod: "POST",
+      webhook_url: `${appUrl}/api/telnyx/webhook`,
+      client_state: encodeClientState({ callId: call.id, leg: "agent" }),
     });
+
+    const callControlId = dial.data?.call_control_id;
+    if (!callControlId) throw new Error("Telnyx did not return a call_control_id.");
 
     await supabase
       .from("calls")
-      .update({ twilio_call_sid: twilioCall.sid, status: "initiated" })
+      .update({ telnyx_call_control_id: callControlId, status: "initiated" })
       .eq("id", call.id);
 
     return NextResponse.json({ callId: call.id, mode: "live" });
   } catch {
     await supabase.from("calls").update({ status: "failed", ended_at: new Date().toISOString() }).eq("id", call.id);
     return NextResponse.json(
-      { error: "Twilio could not place the call. Check your Twilio credentials and phone numbers." },
+      { error: "Telnyx could not place the call. Check your Telnyx credentials and phone numbers." },
       { status: 502 }
     );
   }

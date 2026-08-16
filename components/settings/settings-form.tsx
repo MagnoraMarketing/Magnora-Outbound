@@ -9,26 +9,30 @@ import { Badge } from "@/components/ui/badge";
 import { updateProfile } from "@/app/actions/settings";
 import { useToast } from "@/components/ui/toast";
 import { LoadDemoButton } from "@/components/dashboard/load-demo-button";
+import { PhoneNumbersPanel } from "@/components/settings/phone-numbers-panel";
 import { createClient } from "@/lib/supabase/client";
+import type { PhoneNumber } from "@/lib/types/database";
 
 export function SettingsForm({
   email,
   name,
   phone,
-  twilioPhoneNumber,
+  telnyxPhoneNumber,
   defaultCampaignId,
   campaigns,
-  twilioConfigured,
+  telnyxConfigured,
+  phoneNumbers,
 }: {
   email: string;
   name: string;
   phone: string;
-  twilioPhoneNumber: string;
+  telnyxPhoneNumber: string;
   defaultCampaignId: string;
   campaigns: { id: string; name: string }[];
-  twilioConfigured: boolean;
+  telnyxConfigured: boolean;
+  phoneNumbers: PhoneNumber[];
 }) {
-  const [form, setForm] = useState({ name, phone, twilioPhoneNumber, defaultCampaignId });
+  const [form, setForm] = useState({ name, phone, telnyxPhoneNumber, defaultCampaignId });
   const [savingProfile, setSavingProfile] = useState(false);
   const [savingCalling, setSavingCalling] = useState(false);
   const [savingPreferences, setSavingPreferences] = useState(false);
@@ -48,7 +52,7 @@ export function SettingsForm({
   async function saveCalling(e: React.FormEvent) {
     e.preventDefault();
     setSavingCalling(true);
-    const result = await updateProfile({ phone: form.phone || null, twilioPhoneNumber: form.twilioPhoneNumber || null });
+    const result = await updateProfile({ phone: form.phone || null, telnyxPhoneNumber: form.telnyxPhoneNumber || null });
     setSavingCalling(false);
     if (result.error) return toast({ title: "Could not save", description: result.error, variant: "error" });
     toast({ title: "Calling settings updated", variant: "success" });
@@ -103,10 +107,10 @@ export function SettingsForm({
         <CardHeader className="items-center">
           <div>
             <CardTitle>Calling</CardTitle>
-            <CardDescription>Used to place live outbound calls through Twilio.</CardDescription>
+            <CardDescription>Used to place live outbound calls through Telnyx.</CardDescription>
           </div>
-          <Badge variant={twilioConfigured ? "success" : "warning"}>
-            {twilioConfigured ? "Twilio connected" : "Demo mode"}
+          <Badge variant={telnyxConfigured ? "success" : "warning"}>
+            {telnyxConfigured ? "Telnyx connected" : "Demo mode"}
           </Badge>
         </CardHeader>
         <CardContent>
@@ -120,22 +124,24 @@ export function SettingsForm({
                   value={form.phone}
                   onChange={(e) => setForm({ ...form, phone: e.target.value })}
                 />
-                <p className="text-[12px] text-[var(--muted)]">Twilio calls you here first, then bridges you to the lead.</p>
+                <p className="text-[12px] text-[var(--muted)]">Telnyx calls you here first, then bridges you to the lead.</p>
               </div>
               <div className="space-y-1.5">
-                <Label>Twilio phone number</Label>
+                <Label>Fallback caller ID</Label>
                 <Input
                   type="tel"
                   placeholder="+45 89 87 65 43"
-                  value={form.twilioPhoneNumber}
-                  onChange={(e) => setForm({ ...form, twilioPhoneNumber: e.target.value })}
+                  value={form.telnyxPhoneNumber}
+                  onChange={(e) => setForm({ ...form, telnyxPhoneNumber: e.target.value })}
                 />
-                <p className="text-[12px] text-[var(--muted)]">Your caller ID as shown to leads.</p>
+                <p className="text-[12px] text-[var(--muted)]">
+                  Used only if no default number is set below in Phone Numbers.
+                </p>
               </div>
             </div>
-            {!twilioConfigured && (
+            {!telnyxConfigured && (
               <p className="rounded-md border border-[var(--warning)]/30 bg-[var(--warning-subtle)] px-3 py-2 text-[13px] text-[var(--warning)]">
-                Twilio is not configured yet. Add your Twilio credentials in environment variables to enable real
+                Telnyx is not configured yet. Add your Telnyx credentials in environment variables to enable real
                 outbound calls. Until then, the dialer runs in demo mode.
               </p>
             )}
@@ -147,6 +153,8 @@ export function SettingsForm({
           </form>
         </CardContent>
       </Card>
+
+      <PhoneNumbersPanel initialNumbers={phoneNumbers} telnyxConfigured={telnyxConfigured} />
 
       <Card>
         <CardHeader>

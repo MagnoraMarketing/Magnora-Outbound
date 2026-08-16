@@ -1,6 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
 import { SettingsForm } from "@/components/settings/settings-form";
-import { isTwilioConfigured } from "@/lib/env";
+import { isTelnyxConfigured } from "@/lib/env";
 
 export default async function SettingsPage() {
   const supabase = await createClient();
@@ -9,9 +9,10 @@ export default async function SettingsPage() {
   } = await supabase.auth.getUser();
   if (!user) return null;
 
-  const [{ data: profile }, { data: campaigns }] = await Promise.all([
+  const [{ data: profile }, { data: campaigns }, { data: phoneNumbers }] = await Promise.all([
     supabase.from("profiles").select("*").eq("user_id", user.id).single(),
     supabase.from("campaigns").select("id, name").order("name"),
+    supabase.from("phone_numbers").select("*").order("created_at", { ascending: false }),
   ]);
 
   return (
@@ -25,10 +26,11 @@ export default async function SettingsPage() {
         email={profile?.email ?? user.email ?? ""}
         name={profile?.name ?? ""}
         phone={profile?.phone ?? ""}
-        twilioPhoneNumber={profile?.twilio_phone_number ?? ""}
+        telnyxPhoneNumber={profile?.telnyx_phone_number ?? ""}
         defaultCampaignId={profile?.default_campaign_id ?? ""}
         campaigns={campaigns ?? []}
-        twilioConfigured={isTwilioConfigured()}
+        telnyxConfigured={isTelnyxConfigured()}
+        phoneNumbers={phoneNumbers ?? []}
       />
     </div>
   );

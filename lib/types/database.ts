@@ -41,14 +41,29 @@ export type ActivityType =
   | "lead_imported"
   | "lead_created";
 
+export type PhoneNumberStatus = "pending" | "active" | "failed";
+
 export interface Profile {
   id: string;
   user_id: string;
   name: string | null;
   email: string | null;
   phone: string | null;
-  twilio_phone_number: string | null;
+  telnyx_phone_number: string | null;
   default_campaign_id: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PhoneNumber {
+  id: string;
+  user_id: string;
+  phone_number: string;
+  telnyx_phone_number_id: string | null;
+  telnyx_order_id: string | null;
+  connection_id: string | null;
+  status: PhoneNumberStatus;
+  is_default: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -98,7 +113,8 @@ export interface Call {
   campaign_id: string;
   user_id: string;
   phone_number: string;
-  twilio_call_sid: string | null;
+  telnyx_call_control_id: string | null;
+  telnyx_leg_call_control_id: string | null;
   status: CallStatus;
   outcome: CallOutcome | null;
   duration: number | null;

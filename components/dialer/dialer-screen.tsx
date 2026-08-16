@@ -124,7 +124,7 @@ export function DialerScreen({
         return;
       }
 
-      // Live Twilio mode: poll the call record for webhook-driven status updates.
+      // Live Telnyx mode: poll the call record for webhook-driven status updates.
       setPhase("ringing");
       pollRef.current = setInterval(async () => {
         const statusRes = await fetch(`/api/calls/${json.callId}`);

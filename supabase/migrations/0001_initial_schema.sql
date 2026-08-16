@@ -63,7 +63,7 @@ create table public.profiles (
   user_id uuid not null unique references auth.users (id) on delete cascade,
   name text,
   email text,
-  twilio_phone_number text,
+  telnyx_phone_number text,
   default_campaign_id uuid,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
@@ -107,7 +107,10 @@ create table public.calls (
   campaign_id uuid not null references public.campaigns (id) on delete cascade,
   user_id uuid not null references auth.users (id) on delete cascade,
   phone_number text not null,
-  twilio_call_sid text,
+  -- Call Control ID of the agent leg (Telnyx calls the agent first).
+  telnyx_call_control_id text,
+  -- Call Control ID of the second leg, dialed to the lead once the agent answers.
+  telnyx_leg_call_control_id text,
   status call_status not null default 'queued',
   outcome call_outcome,
   duration integer,
@@ -154,7 +157,7 @@ create unique index leads_campaign_phone_unique on public.leads (campaign_id, ph
 create index calls_lead_id_idx on public.calls (lead_id);
 create index calls_campaign_id_idx on public.calls (campaign_id);
 create index calls_user_id_idx on public.calls (user_id);
-create index calls_twilio_call_sid_idx on public.calls (twilio_call_sid);
+create index calls_telnyx_call_control_id_idx on public.calls (telnyx_call_control_id);
 create index calls_created_at_idx on public.calls (created_at desc);
 
 create index callbacks_lead_id_idx on public.callbacks (lead_id);
